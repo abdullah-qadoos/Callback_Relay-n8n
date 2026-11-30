@@ -12,7 +12,7 @@ The workflow has two parts.
 
 ```
 When chat message received
-  └─ AI Agent ("Rania")
+  └─ AI Agent ("YOUR_AGENT_NAME")
       ├─ Model: OpenAI gpt-4o-mini   (fallback: Gemini 2.5 Flash)
       ├─ Memory: Postgres Chat Memory (last 10 messages per session)
       └─ Tools:
@@ -37,15 +37,78 @@ Run Ingestion
 
 Edit the text in *Knowledge Base Text* and run the ingestion part again. It only re-embeds when the text has actually changed, and it replaces the old chunks instead of adding duplicates.
 
-## Setup
+## How to use it
 
-1. **Supabase:** create a project and run the SQL below in the SQL editor.
-2. **Import:** in n8n, go to *Workflows → Import from File* and import `workflows/Callback-Relay.json`. Do the same for `workflows/Callback-Relay_ErrorAlert.json`.
-3. **Credentials:** connect your OpenAI, Google Gemini, Supabase, Postgres (the Supabase database connection string) and Gmail accounts on the nodes that ask for them.
-4. **Placeholders:** replace `team@example.com` in *notify_team* and in the error alert workflow with your sales inbox.
-5. **Knowledge base:** put your own agency details in *Knowledge Base Text* (and the agent's name and agency in the *AI Agent* system message), then click *Execute workflow* on **Run Ingestion**.
-6. **Error workflow:** in the main workflow's *Settings → Error Workflow*, pick **Callback-Relay Error Alerts**.
-7. Activate both workflows. Open the chat from the *When chat message received* node to test it.
+### What you need
+
+- An n8n instance (n8n Cloud or self-hosted)
+- A free [Supabase](https://supabase.com) project, which holds the knowledge base, chat memory, leads and handoffs
+- An OpenAI API key, plus a Google Gemini API key for the fallback model
+- A Gmail account to send the team alerts
+
+### Step 1: Set up the database
+
+In Supabase, open the *SQL Editor*, paste the SQL from [Database SQL](#database-sql) below and run it.
+
+### Step 2: Import the workflows
+
+In n8n, go to *Workflows → Import from File* and import `workflows/Callback-Relay.json`. Then import `workflows/Callback-Relay_ErrorAlert.json` the same way.
+
+### Step 3: Connect credentials
+
+Open each node that shows a warning and pick or create its credential:
+
+| Credential | Nodes | Where to get it |
+|---|---|---|
+| OpenAI | OpenAI Chat Model, Embeddings OpenAI, Embeddings OpenAI1 | platform.openai.com → API keys |
+| Google Gemini | Gemini Fallback | aistudio.google.com → Get API key |
+| Supabase | agency_knowledge, Insert New Chunks, save_lead, log_handoff | Supabase → Project Settings → API (project URL + service_role key) |
+| Postgres | Postgres Chat Memory, Get Stored Hash, Delete Old Chunks, Save New Hash | Supabase → Connect → connection string (host, user, password, port) |
+| Gmail | notify_team, Send Error Alert (error workflow) | Sign in with Google |
+
+### Step 4: Replace the placeholders
+
+| Placeholder | Where | Replace with |
+|---|---|---|
+| `YOUR_AGENT_NAME` | *AI Agent* → System Message | The name the assistant introduces itself with |
+| `YOUR_AGENCY_NAME` | *AI Agent* → System Message, *Knowledge Base Text*, *agency_knowledge* tool description | Your business name |
+| `YOUR_CITY` | *AI Agent* → System Message, *Knowledge Base Text* | Your city |
+| `team@example.com` | *notify_team*, and *Send Error Alert* in the error workflow | Your sales inbox |
+
+### Step 5: Add your own knowledge base
+
+The text in *Knowledge Base Text* is a sample for a digital marketing agency. Replace it with your own services, prices, packages, process, policies and FAQs. If your business is not a marketing agency, also edit the system message and the field descriptions in *save_lead* so they ask about the details you need.
+
+Then click *Execute workflow* on **Run Ingestion**. The text is split into chunks, embedded and stored in Supabase. Do this again every time you change the text.
+
+### Step 6: Turn on error alerts
+
+In the main workflow, open *Settings → Error Workflow* and pick **Callback-Relay Error Alerts**. Then activate both workflows.
+
+### Step 7: Test it
+
+Click *Open chat* on the *When chat message received* node and try the messages in [Test it](#test-it).
+
+### Step 8: Put the chat on your website
+
+1. Open the *When chat message received* node and turn on **Make Chat Publicly Available**.
+2. Pick a mode:
+   - **Hosted Chat:** n8n gives you a chat page URL you can link to or share on WhatsApp and social media.
+   - **Embedded Chat:** add this widget to your website, using the webhook URL shown in the node:
+
+```html
+<link href="https://cdn.jsdelivr.net/npm/@n8n/chat/dist/style.css" rel="stylesheet" />
+<script type="module">
+  import { createChat } from 'https://cdn.jsdelivr.net/npm/@n8n/chat/dist/chat.bundle.es.js';
+  createChat({ webhookUrl: 'https://<your-n8n>/webhook/<chat-webhook-id>/chat' });
+</script>
+```
+
+When you use Embedded Chat, add your website's domain to **Allowed Origins (CORS)** in the node.
+
+New leads appear in the `leads` table in Supabase and arrive by email with the subject `NEW LEAD`. Handoffs go to the `handoffs` table and arrive with the subject `HANDOFF`.
+
+### Database SQL
 
 ```sql
 create extension if not exists vector;
@@ -98,9 +161,9 @@ create table handoffs (
 );
 ```
 
-### Test it
+## Test it
 
-Try these in the n8n chat:
+Try these in the n8n chat. The answers shown are what you get with the sample knowledge base:
 
 - `What does Facebook ads cost?` → answers from the knowledge base: starting from PKR 35,000/month.
 - `Do you do TikTok ads?` → says no and offers Facebook/Instagram ads instead.
